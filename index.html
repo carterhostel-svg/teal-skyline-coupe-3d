@@ -72,7 +72,7 @@ function onTilt(e){
  if(a!==bA){bA=a;base=null;}
  if(base===null)base=lr;
  var d=lr-base;if(d>180)d-=360;if(d<-180)d+=360;
- gv=Math.max(-1,Math.min(1,d/25));
+ gv=Math.max(-1,Math.min(1,d/12));
  if(!gOn){gOn=true;btn.className='';}
 }
 function listen(){
@@ -96,9 +96,9 @@ if(DOE&&touchy&&!reduce){
 }
 function tick(t){var dt=Math.min(.05,(t-last)/1000);last=t;
  if(!active&&!reduce&&!gOn){idleT+=dt;ty=Math.sin(idleT*.7)*7;tx=Math.sin(idleT*.5)*1.5;}
- var useG=gOn&&!drag;if(useG){ty=-gv*9;tx=0;}
- gm+=((useG?1:0)-gm)*Math.min(1,dt*6);var k=Math.min(1,dt*(useG?10:6));
- rx+=(tx-rx)*k;ry+=(ty-ry)*k;var sh=gm*(ry/9)*W*.035;
+ var useG=gOn&&!drag;if(useG){ty=-gv*14;tx=0;}
+ gm+=((useG?1:0)-gm)*Math.min(1,dt*6);var k=Math.min(1,dt*(useG?14:6));
+ rx+=(tx-rx)*k;ry+=(ty-ry)*k;var sh=gm*(ry/14)*W*.07;
  scene.style.transform='translate3d('+sh.toFixed(2)+'px,0,0) rotateX('+rx.toFixed(3)+'deg) rotateY('+ry.toFixed(3)+'deg)';
  requestAnimationFrame(tick);}
 requestAnimationFrame(tick);
