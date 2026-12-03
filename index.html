@@ -73,10 +73,11 @@ function feed(lr,a){
  if(base===null)base=lr;
  var d=lr-base;if(d>180)d-=360;if(d<-180)d+=360;
  gv=Math.max(-1,Math.min(1,d/12));
- if(!gOn){gOn=true;btn.className='';}
+ if(!gOn){gOn=true;if(!motionOK||iosLike)btn.className='';}
 }
-var oriOK=false,t0=0,lrf=null;
+var oriOK=false,motionOK=false,t0=0,lrf=null,iosLike=!!(DOE&&typeof DOE.requestPermission==='function');
 function onTilt(e){
+ if(motionOK&&!iosLike)return;
  if(e.beta==null&&e.gamma==null)return;
  oriOK=true;
  var b=e.beta||0,g=e.gamma||0,a=scrAngle();
@@ -85,8 +86,9 @@ function onTilt(e){
 }
 // phones without a gyro/compass: read tilt from the accelerometer (gravity direction) instead
 function onMotion(e){
- if(oriOK||performance.now()-t0<1200)return;
+ if(iosLike)return;
  var m=e.accelerationIncludingGravity;if(!m||m.x==null||m.y==null)return;
+ if(!motionOK){motionOK=true;say('Tilt on');setTimeout(function(){if(gOn)btn.className='';},1800);}
  var a=scrAngle(),lat=a===90?m.y:a===270?-m.y:a===180?m.x:-m.x;
  lat=Math.max(-1,Math.min(1,lat/9.81));
  var lr=Math.asin(lat)*180/Math.PI;
