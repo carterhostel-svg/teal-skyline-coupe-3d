@@ -75,7 +75,8 @@ addEventListener('resize',fit);fit();
 
 /* ---------- controls: tilt (gyro / accelerometer), swipe, idle sway ---------- */
 var TILT=.055,SWIPE=.06;            // parallax strength (fraction of image width)
-var tiltT=0,tilt=0,swT=0,sw=0,drag=false,x0=0,active=false,idleT=0,sensing=false;
+var tiltT=0,tyT=0,swT=0,drag=false,x0=0,active=false,idleT=0,sensing=false,pbase=null,prf=null;
+var SX={p:0,v:0},SY={p:0,v:0},SS={p:0,v:0};   // soft springs: x tilt, y tilt, swipe
 function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
 cv.addEventListener('pointerdown',function(e){drag=true;x0=e.clientX;swT=0;active=true;try{cv.setPointerCapture(e.pointerId);}catch(_){}});
 cv.addEventListener('pointermove',function(e){
@@ -90,17 +91,18 @@ var DOE=window.DeviceOrientationEvent,iosLike=!!(DOE&&typeof DOE.requestPermissi
 var base=null,bA=-1,lrf=null,motionOK=false,listening=false;
 function scrAngle(){var a=(screen.orientation&&typeof screen.orientation.angle==='number')?screen.orientation.angle:(typeof window.orientation==='number'?window.orientation:0);return((a%360)+360)%360;}
 function say(m,dead){btn.textContent=m;btn.disabled=!!dead;btn.className='show';}
-function feed(lr,a){
- if(a!==bA){bA=a;base=null;}
+function feed(lr,a,p){
+ if(a!==bA){bA=a;base=null;pbase=null;}
  if(base===null)base=lr;
  var d=lr-base;if(d>180)d-=360;if(d<-180)d+=360;
  tiltT=clamp(d/8,-1,1);sensing=true;
+ if(p!=null&&a===0){if(pbase===null)pbase=p;tyT=clamp((p-pbase)/10,-1,1);}else tyT=0;   // forward/back tilt (portrait)
 }
 function onOri(e){
  if(motionOK&&!iosLike)return;
  if(e.beta==null&&e.gamma==null)return;
  var b=e.beta||0,g=e.gamma||0,a=scrAngle();
- feed(a===90?b:a===270?-b:a===180?-g:g,a);
+ feed(a===90?b:a===270?-b:a===180?-g:g,a,e.beta);
 }
 function onMotion(e){          // Android / phones without a gyro: gravity direction from the accelerometer
  if(iosLike)return;
@@ -109,7 +111,8 @@ function onMotion(e){          // Android / phones without a gyro: gravity direc
  var a=scrAngle(),lat=a===90?m.y:a===270?-m.y:a===180?m.x:-m.x;
  var lr=Math.asin(clamp(lat/9.81,-1,1))*180/Math.PI;
  lrf=lrf===null?lr:lrf+(lr-lrf)*.25;
- feed(lrf,a);
+ var pt=Math.atan2(m.z||0,m.y)*180/Math.PI;prf=prf===null?pt:prf+(pt-prf)*.25;
+ feed(lrf,a,prf);
 }
 var dbg=null;
 if(/[?&]debug/.test(location.search)){dbg=document.createElement('div');dbg.style.cssText='position:fixed;left:8px;top:8px;right:8px;font:12px monospace;color:#fff;background:rgba(0,0,0,.55);padding:6px 8px;border-radius:8px;z-index:9;white-space:pre-wrap';document.body.appendChild(dbg);}
@@ -120,7 +123,7 @@ function genericAcc(){
   s.addEventListener('reading',function(){
    var a=scrAngle(),lat=a===90?s.y:a===270?-s.y:a===180?s.x:-s.x;
    var lr=Math.asin(clamp(lat/9.81,-1,1))*180/Math.PI;
-   lrf=lrf===null?lr:lrf+(lr-lrf)*.25;motionOK=true;feed(lrf,a);
+   lrf=lrf===null?lr:lrf+(lr-lrf)*.25;motionOK=true;var pt=Math.atan2(s.z||0,s.y)*180/Math.PI;prf=prf===null?pt:prf+(pt-prf)*.25;feed(lrf,a,prf);
   });
   s.addEventListener('error',function(){});
   s.start();
@@ -150,22 +153,24 @@ function frame(t){
  requestAnimationFrame(frame);
  var dt=Math.min(.05,(t-last)/1000||.016);last=t;
  if(!ready)return;
- var tt=tiltT;
- if(!sensing&&!active&&!reduce){idleT+=dt;tt=Math.sin(idleT*.6)*.7;}
- if(sensing&&base!==null){}           // base re-centring is handled below
- tilt+=(tt-tilt)*Math.min(1,dt*(sensing?12:5));
- sw+=(swT-sw)*Math.min(1,dt*(drag?10:5));
- var sx=-tilt*TILT+sw*SWIPE;
- if(dbg&&(dbgT+=dt)>.2){dbgT=0;dbg.textContent='mode: '+(sensing?(motionOK?'accelerometer':'orientation'):'none')+'\ntilt '+tilt.toFixed(2)+'  swipe '+sw.toFixed(2)+'\nshift '+sx.toFixed(4)+'  ready '+ready+'\nWebGL '+(gl.getParameter(gl.VERSION))+'\nhigh-precision '+(gl.getShaderPrecisionFormat&&gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision>0);}
- var key=sx.toFixed(5);if(key===drawnKey)return;drawnKey=key;
- gl.uniform2f(U.uSh,sx,0);
+ idleT+=dt;
+ var tx=sensing?tiltT:(active?tiltT:0), ty=sensing?tyT:0;
+ // slow floating drift layered on top so the scene always feels alive, never locked to the sensor
+ tx+=Math.sin(idleT*.37)*.10+Math.sin(idleT*.91)*.035;
+ ty+=Math.cos(idleT*.29)*.09+Math.sin(idleT*.73)*.03;
+ if(reduce){tx=sensing?tiltT:0;ty=0;}
+ function spr(o,T,k,c){var a=k*(T-o.p)-c*o.v;o.v+=a*dt;o.p+=o.v*dt;}
+ spr(SX,tx,sensing?40:26,sensing?8.5:7);spr(SY,ty,32,7.5);spr(SS,drag?swT:0,36,7);
+ var sx=-SX.p*TILT+SS.p*SWIPE, sy=-SY.p*TILT*.5;
+ if(dbg&&(dbgT+=dt)>.2){dbgT=0;dbg.textContent='mode: '+(sensing?(motionOK?'accelerometer':'orientation'):'none')+'\ntilt '+SX.p.toFixed(2)+'/'+SY.p.toFixed(2)+'  swipe '+SS.p.toFixed(2)+'\nshift '+sx.toFixed(4)+','+sy.toFixed(4)+'  ready '+ready+'\nWebGL '+(gl.getParameter(gl.VERSION))+'\nhigh-precision '+(gl.getShaderPrecisionFormat&&gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision>0);}
+ gl.uniform2f(U.uSh,sx,sy);
  gl.uniform1f(U.uCa,W/H);gl.uniform1f(U.uIa,aspects.P);gl.uniform1f(U.uSa,aspects.S);
  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 }
 addEventListener('resize',function(){drawnKey='';});
 requestAnimationFrame(frame);
 /* slowly re-centre a held tilt so it eases back to the middle */
-setInterval(function(){if(sensing&&base!==null&&lrf!==null&&motionOK)base+=(lrf-base)*.12;},250);
+setInterval(function(){if(sensing&&base!==null&&lrf!==null&&motionOK){base+=(lrf-base)*.12;if(pbase!==null&&prf!==null)pbase+=(prf-pbase)*.12;}},250);
 })();
 </script>
 </body>
