@@ -68,20 +68,35 @@ var btn=document.getElementById('tilt'),DOE=window.DeviceOrientationEvent,
  gOn=false,gv=0,gm=0,base=null,bA=-1,lastTap=0,listening=false;
 function say(m,dead){btn.textContent=m;btn.disabled=!!dead;btn.className='show';}
 function scrAngle(){var a=(screen.orientation&&typeof screen.orientation.angle==='number')?screen.orientation.angle:(typeof window.orientation==='number'?window.orientation:0);return((a%360)+360)%360;}
-function onTilt(e){
- if(e.beta==null&&e.gamma==null)return;
- var b=e.beta||0,g=e.gamma||0,a=scrAngle();
- var lr=a===90?b:a===270?-b:a===180?-g:g;
+function feed(lr,a){
  if(a!==bA){bA=a;base=null;}
  if(base===null)base=lr;
  var d=lr-base;if(d>180)d-=360;if(d<-180)d+=360;
  gv=Math.max(-1,Math.min(1,d/12));
  if(!gOn){gOn=true;btn.className='';}
 }
+var oriOK=false,t0=0,lrf=null;
+function onTilt(e){
+ if(e.beta==null&&e.gamma==null)return;
+ oriOK=true;
+ var b=e.beta||0,g=e.gamma||0,a=scrAngle();
+ var lr=a===90?b:a===270?-b:a===180?-g:g;
+ feed(lr,a);
+}
+// phones without a gyro/compass: read tilt from the accelerometer (gravity direction) instead
+function onMotion(e){
+ if(oriOK||performance.now()-t0<1200)return;
+ var m=e.accelerationIncludingGravity;if(!m||m.x==null||m.y==null)return;
+ var a=scrAngle(),lat=a===90?m.y:a===270?-m.y:a===180?m.x:-m.x;
+ lat=Math.max(-1,Math.min(1,lat/9.81));
+ var lr=Math.asin(lat)*180/Math.PI;
+ lrf=lrf===null?lr:lrf+(lr-lrf)*.25;
+ feed(lrf,a);
+}
 function listen(){
  if(listening)return;listening=true;
- addEventListener('deviceorientation',onTilt);
- setTimeout(function(){if(!gOn)say('Tilt sensors unavailable – this only works when the file is opened on its own web address',true);},2000);
+ t0=performance.now();addEventListener('deviceorientation',onTilt);addEventListener('devicemotion',onMotion);
+ setTimeout(function(){if(!gOn)say('Tilt sensors unavailable – this only works when the file is opened on its own web address',true);},3500);
 }
 function ask(){
  if(DOE&&typeof DOE.requestPermission==='function'){
