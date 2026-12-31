@@ -1,5 +1,5 @@
-"""Camera touch control. python touch.py [camera]   Keys: r = recalibrate, q = quit"""
-import math, sys, time
+"""Camera touch control. python touch.py [camera number or Wi-Fi video URL]   Keys: r = recalibrate, q = quit"""
+import math, sys, threading, time
 import cv2
 import numpy as np
 
@@ -53,6 +53,45 @@ class OneEuro:
         self.t = t
         return self.x
 
+class Latest:
+    """Reads a network stream in the background and keeps only the newest frame."""
+    def __init__(self, cap):
+        self.cap, self.frame, self.running = cap, None, True
+        self.new = threading.Event()
+        self.thread = threading.Thread(target=self.pump, daemon=True)
+        self.thread.start()
+
+    def pump(self):
+        while self.running:
+            ok, frame = self.cap.read()
+            if not ok:
+                break
+            self.frame = frame
+            self.new.set()
+
+    def isOpened(self):
+        return self.cap.isOpened()
+
+    def read(self):
+        if not self.new.wait(3):  # stream stalled or dropped
+            return False, None
+        self.new.clear()
+        return True, self.frame
+
+    def release(self):
+        self.running = False
+        self.thread.join(2)
+        if not self.thread.is_alive():
+            self.cap.release()
+
+def open_camera(source):
+    if "://" in source:
+        return Latest(cv2.VideoCapture(source))
+    cam = cv2.VideoCapture(int(source))
+    cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+    cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    return cam
+
 def calibrate(cam, w, h):
     img, pts = pattern(w, h)
     cv2.namedWindow("cal", cv2.WINDOW_NORMAL)
@@ -82,11 +121,9 @@ def main():
     import pyautogui
     pyautogui.PAUSE = 0
     w, h = pyautogui.size()
-    cam = cv2.VideoCapture(int(sys.argv[1]) if len(sys.argv) > 1 else 0)
-    cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-    cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    cam = open_camera(sys.argv[1] if len(sys.argv) > 1 else "0")
     if not cam.isOpened():
-        sys.exit("Camera not found. Try another number.")
+        sys.exit("Camera not found. Check the number or URL.")
     hands = mp.solutions.hands.Hands(max_num_hands=1, model_complexity=1,
         min_detection_confidence=0.7, min_tracking_confidence=0.7)
     matrix, smooth = calibrate(cam, w, h), OneEuro()
